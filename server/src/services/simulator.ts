@@ -1,9 +1,62 @@
 
 import { Ball } from '../models/Ball';
 import { Match } from '../models/Match';
+import { Prediction } from '../models/Prediction';
 import { publishBall } from '../sockets/hub';
 
 const outcomes = [0, 0, 1, 1, 2, 3, 4, 4, 6, 0, 1, 2];
+
+// Calculate actual runs and award prediction points.
+async function scoreCompletedOver(
+  matchId: string,
+  innings: number,
+  over: number
+) {
+  const balls = await Ball.find({
+    matchId,
+    innings,
+    over
+  }).select('runs');
+
+  const actualRuns = balls.reduce(
+    (total, ball) => total + ball.runs,
+    0
+  );
+
+  const predictions = await Prediction.find({
+    matchId,
+    innings,
+    over,
+    status: 'pending'
+  });
+
+  if (predictions.length === 0) return;
+
+  const updates = predictions.map(prediction => {
+    const correct = prediction.predictedRuns === actualRuns;
+
+    const status: 'won' | 'lost' = correct ? 'won' : 'lost';
+
+    return {
+      updateOne: {
+        filter: { _id: prediction._id },
+        update: {
+          $set: {
+            actualRuns,
+            status,
+            points: correct ? 10 : 0
+          }
+        }
+      }
+    };
+  });
+
+  await Prediction.bulkWrite(updates);
+
+  console.log(
+    `Over ${over + 1} completed. Actual runs: ${actualRuns}. Scored ${predictions.length} predictions.`
+  );
+}
 
 export async function simulateOneBall(matchId = 'demo') {
   let match = await Match.findOne({ matchId });
@@ -14,6 +67,17 @@ export async function simulateOneBall(matchId = 'demo') {
 
   // Start the next innings when the current innings is complete.
   if (match.wickets >= 10 || match.legalBalls >= 120) {
+    // Score the final incomplete over, if necessary.
+    if (match.legalBalls > 0) {
+      const lastOver = Math.floor((match.legalBalls - 1) / 6);
+
+      await scoreCompletedOver(
+        matchId,
+        match.innings,
+        lastOver
+      );
+    }
+
     const nextInnings = match.innings >= 2 ? 1 : 2;
 
     match = await Match.findOneAndUpdate(
@@ -63,7 +127,7 @@ export async function simulateOneBall(matchId = 'demo') {
             ? 'dot'
             : 'runs';
 
-  // Update the match score and sequence.
+  // Update match score and sequence.
   const updated = await Match.findOneAndUpdate(
     { matchId },
     {
@@ -106,6 +170,15 @@ export async function simulateOneBall(matchId = 'demo') {
             : `${runs} run${runs === 1 ? '' : 's'}.`
     } ${battingTeam} now ${updated.runs}/${updated.wickets}.`
   });
+
+  // Score predictions after the sixth legal delivery.
+  if (legal && ballInOver === 6) {
+    await scoreCompletedOver(
+      matchId,
+      updated.innings,
+      over
+    );
+  }
 
   const payload = ball.toObject();
   publishBall(payload);

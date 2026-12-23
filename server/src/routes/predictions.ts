@@ -1,6 +1,7 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
+import { Ball } from '../models/Ball';
 import { Prediction } from '../models/Prediction';
 import { Match } from '../models/Match';
 import { AuthRequest, requireAuth } from '../middleware/auth';
@@ -16,12 +17,15 @@ const predictionSchema = z.object({
 router.post('/', requireAuth, async (req: AuthRequest, res, next) => {
   try {
     const parsed = predictionSchema.safeParse(req.body);
-
     if (!parsed.success) {
-      return res.status(400).json({
-        message: 'Invalid prediction details'
-      });
-    }
+  console.log('Received body:', req.body);
+  console.log('Validation errors:', parsed.error.issues);
+
+  return res.status(400).json({
+    message: 'Invalid prediction details'
+  });
+}
+
 
     const match = await Match.findOne({
       matchId: parsed.data.matchId,
@@ -34,8 +38,20 @@ router.post('/', requireAuth, async (req: AuthRequest, res, next) => {
       });
     }
 
-    // Predict the next over, not the over currently in progress.
-    const targetOver = Math.floor(match.legalBalls / 6) + 1;
+    // Find the current over.
+    const currentOver = Math.floor(match.legalBalls / 6);
+
+    // Check whether a ball has already started this over.
+    const currentOverStarted = await Ball.exists({
+      matchId: match.matchId,
+      innings: match.innings,
+      over: currentOver
+    });
+
+    // Select the next over if the current one has started.
+    const targetOver = currentOverStarted
+      ? currentOver + 1
+      : currentOver;
 
     const prediction = await Prediction.create({
       userId: req.user!.id,
@@ -77,4 +93,3 @@ router.get('/mine/:matchId', requireAuth, async (req: AuthRequest, res, next) =>
 });
 
 export default router;
-
