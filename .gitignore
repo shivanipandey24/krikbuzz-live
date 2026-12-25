@@ -1,8 +1,21 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
+build/
+
+# Environment secrets
 .env
-.DS_Store
+.env.*
+!.env.example
+
+# Vite
 .vite/
 
-# TypeScript build cache
+# TypeScript generated files
 *.tsbuildinfo
+
+# Operating system
+.DS_Store
+Thumbs.db
