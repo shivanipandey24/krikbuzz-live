@@ -17,13 +17,30 @@ router.get('/:matchId', async (req, res, next) => {
       {
         $group: {
           _id: '$userId',
-          points: { $sum: '$points' },
+
+          points: {
+            $sum: '$points'
+          },
+
           correctPredictions: {
             $sum: {
-              $cond: [{ $eq: ['$status', 'won'] }, 1, 0]
+              $cond: [
+                { $eq: ['$status', 'won'] },
+                1,
+                0
+              ]
             }
           },
-          totalPredictions: { $sum: 1 }
+
+          totalPredictions: {
+            $sum: {
+              $cond: [
+                { $in: ['$status', ['won', 'lost']] },
+                1,
+                0
+              ]
+            }
+          }
         }
       },
       {

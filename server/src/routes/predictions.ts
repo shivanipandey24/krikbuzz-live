@@ -60,6 +60,11 @@ router.post('/', requireAuth, async (req: AuthRequest, res, next) => {
       over: targetOver,
       predictedRuns: parsed.data.predictedRuns
     });
+    console.log('Prediction assigned:', {
+  innings: prediction.innings,
+  over: prediction.over,
+  predictedRuns: prediction.predictedRuns
+});
 
     return res.status(201).json({
       message: 'Prediction submitted successfully',

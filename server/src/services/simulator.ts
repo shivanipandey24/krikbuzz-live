@@ -2,12 +2,16 @@
 import { Ball } from '../models/Ball';
 import { Match } from '../models/Match';
 import { Prediction } from '../models/Prediction';
-import { publishBall } from '../sockets/hub';
+import {
+  publishBall,
+  publishInningsReset
+} from '../sockets/hub';
+import { calculatePredictionPoints } from '../utils/scoring';
 
 const outcomes = [0, 0, 1, 1, 2, 3, 4, 4, 6, 0, 1, 2];
 
-// Calculate actual runs and award prediction points.
-async function scoreCompletedOver(
+// Evaluate predictions after an over is completed.
+async function evaluateOverPredictions(
   matchId: string,
   innings: number,
   over: number
@@ -16,13 +20,20 @@ async function scoreCompletedOver(
     matchId,
     innings,
     over
-  }).select('runs');
+  });
 
+  // An over is complete after six legal deliveries.
+  const legalBalls = balls.filter(ball => ball.legal).length;
+
+  if (legalBalls < 6) return;
+
+  // Total runs include extras.
   const actualRuns = balls.reduce(
     (total, ball) => total + ball.runs,
     0
   );
 
+  // Find predictions that have not been evaluated.
   const predictions = await Prediction.find({
     matchId,
     innings,
@@ -30,84 +41,53 @@ async function scoreCompletedOver(
     status: 'pending'
   });
 
-  if (predictions.length === 0) return;
+  for (const prediction of predictions) {
+    const points = calculatePredictionPoints(
+      prediction.predictedRuns,
+      actualRuns
+    );
 
-  const updates = predictions.map(prediction => {
-    const correct = prediction.predictedRuns === actualRuns;
+    prediction.actualRuns = actualRuns;
+    prediction.points = points;
+    prediction.status = points > 0 ? 'won' : 'lost';
 
-    const status: 'won' | 'lost' = correct ? 'won' : 'lost';
-
-    return {
-      updateOne: {
-        filter: { _id: prediction._id },
-        update: {
-          $set: {
-            actualRuns,
-            status,
-            points: correct ? 10 : 0
-          }
-        }
-      }
-    };
-  });
-
-  await Prediction.bulkWrite(updates);
+    await prediction.save();
+  }
 
   console.log(
-    `Over ${over + 1} completed. Actual runs: ${actualRuns}. Scored ${predictions.length} predictions.`
+    `Over ${over + 1} completed: ${actualRuns} runs. ` +
+    `Evaluated ${predictions.length} predictions.`
   );
 }
 
 export async function simulateOneBall(matchId = 'demo') {
-  let match = await Match.findOne({ matchId });
+  const match = await Match.findOne({ matchId });
 
   if (!match) {
     throw new Error(`Match ${matchId} not found`);
   }
 
-  // Start the next innings when the current innings is complete.
-  if (match.wickets >= 10 || match.legalBalls >= 120) {
-    // Score the final incomplete over, if necessary.
-    if (match.legalBalls > 0) {
-      const lastOver = Math.floor((match.legalBalls - 1) / 6);
-
-      await scoreCompletedOver(
-        matchId,
-        match.innings,
-        lastOver
+  if (
+    match.status !== 'live' ||
+    match.legalBalls >= 120 ||
+    match.wickets >= 10
+  ) {
+    if (match.status === 'live') {
+      await Match.updateOne(
+        { matchId, status: 'live' },
+        { $set: { status: 'completed' } }
       );
     }
 
-    const nextInnings = match.innings >= 2 ? 1 : 2;
-
-    match = await Match.findOneAndUpdate(
-      { matchId },
-      {
-        $set: {
-          innings: nextInnings,
-          runs: 0,
-          wickets: 0,
-          legalBalls: 0,
-          status: 'live'
-        }
-      },
-      { new: true }
-    );
-
-    if (!match) {
-      throw new Error('Could not restart the innings');
-    }
+    return null;
   }
 
-  // Generate a delivery.
   const legal = Math.random() > 0.08;
   const wicket = legal && Math.random() < 0.055;
 
-  // A wide cannot score batsman runs.
-  const batsmanRuns =
-    !legal || wicket
-      ? 0
-      : outcomes[Math.floor(Math.random() * outcomes.length)];
+  const batsmanRuns = wicket
+    ? 0
+    : outcomes[Math.floor(Math.random() * outcomes.length)];
 
   const extras = legal ? 0 : 1;
   const runs = batsmanRuns + extras;
@@ -127,9 +107,13 @@ export async function simulateOneBall(matchId = 'demo') {
             ? 'dot'
             : 'runs';
 
-  // Update match score and sequence.
   const updated = await Match.findOneAndUpdate(
-    { matchId },
+    {
+      matchId,
+      status: 'live',
+      legalBalls: { $lt: 120 },
+      wickets: { $lt: 10 }
+    },
     {
       $inc: {
         nextSeq: 1,
@@ -141,12 +125,7 @@ export async function simulateOneBall(matchId = 'demo') {
     { new: true }
   );
 
-  if (!updated) {
-    throw new Error('Match disappeared while simulating');
-  }
-
-  const battingTeam =
-    updated.innings === 1 ? updated.teamA : updated.teamB;
+  if (!updated) return null;
 
   const ball = await Ball.create({
     matchId,
@@ -168,22 +147,32 @@ export async function simulateOneBall(matchId = 'demo') {
           : kind === 'six'
             ? 'SIX!'
             : `${runs} run${runs === 1 ? '' : 's'}.`
-    } ${battingTeam} now ${updated.runs}/${updated.wickets}.`
+    } ${updated.teamA} now ${updated.runs}/${updated.wickets}.`
   });
 
-  // Score predictions after the sixth legal delivery.
-  if (legal && ballInOver === 6) {
-    await scoreCompletedOver(
+  // Evaluate predictions after every completed over.
+  if (
+    updated.legalBalls > 0 &&
+    updated.legalBalls % 6 === 0
+  ) {
+    await evaluateOverPredictions(
       matchId,
       updated.innings,
       over
     );
   }
 
-  const payload = ball.toObject();
-  publishBall(payload);
+  // Complete the innings when 20 overs or 10 wickets are reached.
+  if (updated.legalBalls >= 120 || updated.wickets >= 10) {
+    await Match.updateOne(
+      { matchId },
+      { $set: { status: 'completed' } }
+    );
+  }
 
-  return payload;
+  publishBall(ball.toObject());
+
+  return ball;
 }
 
 export async function ensureDemoMatch() {
@@ -202,6 +191,39 @@ export async function ensureDemoMatch() {
   );
 }
 
+async function restartCompletedMatch() {
+  const updated = await Match.findOneAndUpdate(
+    {
+      matchId: 'demo',
+      status: 'completed'
+    },
+    {
+      $set: {
+        status: 'live',
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0
+      },
+      $inc: {
+        innings: 1
+      }
+    },
+    { new: true }
+  );
+
+  if (!updated) return false;
+
+  publishInningsReset({
+    matchId: updated.matchId,
+    innings: updated.innings,
+    nextSeq: updated.nextSeq
+  });
+
+  console.log(`Demo match restarted: innings ${updated.innings}`);
+
+  return true;
+}
+
 export function startSimulator() {
   let running = false;
 
@@ -211,6 +233,18 @@ export function startSimulator() {
     running = true;
 
     try {
+      const match = await Match.findOne({ matchId: 'demo' });
+
+      if (!match) {
+        await ensureDemoMatch();
+        return;
+      }
+
+      if (match.status === 'completed') {
+        await restartCompletedMatch();
+        return;
+      }
+
       await simulateOneBall('demo');
     } catch (error) {
       console.error('Simulator error:', error);
