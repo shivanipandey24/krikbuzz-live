@@ -4,6 +4,8 @@ import express from 'express';
 import cors from 'cors';
 import http from 'http';
 import bcrypt from 'bcryptjs';
+import analyticsRoutes from './routes/analytics';
+import winProbabilityRoutes from './routes/winProbability';
 
 import { connectDatabase } from './config/db';
 import { User } from './models/User';
@@ -55,13 +57,15 @@ async function bootstrap() {
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
-
+  app.use('/api/analytics', analyticsRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/matches', matchRoutes);
   app.use('/api/predictions', predictionRoutes);
+  app.use('/api/win-probability', winProbabilityRoutes);
   app.use('/api/leaderboard', leaderboardRoutes);
   app.use('/api/chat', chatRoutes);
   app.use('/api/ask', askRoutes);
+  
 
   app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(error);

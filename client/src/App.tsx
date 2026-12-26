@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from 'react';
+import WinProbability from './WinProbability';
+import MatchAnalytics from './MatchAnalytics';
 import {
   Activity,
   Radio,
@@ -9,8 +11,10 @@ import {
   MessagesSquare,
   Bot,
   LogOut,
-  UserRound
+  UserRound,
+  BarChart3
 } from 'lucide-react';
+
 
 import AuthPanel from './AuthPanel';
 import PredictionPanel from './PredictionPanel';
@@ -18,7 +22,14 @@ import ChatPanel from './ChatPanel';
 import AskPanel from './AskMatch';
 import PlayerProfile from './PlayerProfile';
 
-type Section = 'dashboard' | 'predictions' | 'chat' | 'ask' | 'profile';
+type Section =
+  | 'dashboard'
+  | 'analytics'
+  | 'predictions'
+  | 'chat'
+  | 'ask'
+  | 'profile'
+  | 'probability';
 
 type Match = {
   matchId: string;
@@ -58,6 +69,8 @@ const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const navigation = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'analytics', label: 'Match Analytics', icon: BarChart3 },
+  { id: 'probability', label: 'Win Probability', icon: Activity },
   { id: 'predictions', label: 'Predictions', icon: Target },
   { id: 'chat', label: 'Fan Chat', icon: MessagesSquare },
   { id: 'ask', label: 'Ask Match', icon: Bot },
@@ -406,6 +419,12 @@ export default function App() {
     if (activeSection === 'dashboard') {
       return renderDashboard();
     }
+    if (activeSection === 'analytics') {
+      return <MatchAnalytics />;
+}
+   if (activeSection === 'probability') {
+  return <WinProbability />;
+}
 
     if (!auth) {
       return (

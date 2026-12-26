@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node copy-model.cjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
@@ -27,5 +27,6 @@
     "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
-  }
+  },
+  "fs": "require( \\fs\\');fs.mkdirSync(\\dist/data\\',{recursive:true});fs.copyFileSync(\\data/state-dependent-production-model.json\\',\\dist/data/state-dependent-production-model.json\\')"
 }
