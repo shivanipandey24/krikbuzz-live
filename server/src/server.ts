@@ -78,7 +78,7 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT || 5000);
 
-  server.listen(port, () => {
+  server.listen(port, '0.0.0.0', () => {
     console.log(`Krikbuzz API listening on http://localhost:${port}`);
   });
 
@@ -89,3 +89,4 @@ bootstrap().catch(error => {
   console.error('Startup failed:', error);
   process.exit(1);
 });
+
