@@ -47,10 +47,25 @@ async function bootstrap() {
 
   const app = express();
 
-  app.use(cors({
-    origin: process.env.CLIENT_ORIGIN?.split(',') || true
-  }));
+  const allowedOrigins = (process.env.CLIENT_ORIGIN || '')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
 
+  app.use(cors({
+  origin: (origin, callback) => {
+    if (
+      !origin ||
+      allowedOrigins.length === 0 ||
+      allowedOrigins.includes(origin)
+    ) {
+      callback(null, true);
+    } else {
+      console.error(`CORS blocked origin: ${origin}`);
+      callback(new Error('Not allowed by CORS'));
+    }
+  }
+}));
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/profile', profileRoutes);
 
