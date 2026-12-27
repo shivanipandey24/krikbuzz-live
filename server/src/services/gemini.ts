@@ -6,8 +6,7 @@ export async function generateAIResponse(prompt: string) {
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is missing');
   }
-
-  const { GoogleGenAI } = await import('@google/genai/node');
+  const { GoogleGenAI } = await import('@google/genai');
 
   const ai = new GoogleGenAI({ apiKey });
 
